@@ -1,115 +1,102 @@
-# Project
+# OrionFlow
 
-This TFG has developed an innovative toolset to support agile and safe database evolution, addressing current needs in continuous software delivery and adaptive systems. Traditional database systems often lack flexibility when adapting to evolving application requirements. Our approach enables systematic and controlled schema changes across a range of database technologies, both relational and NoSQL.
-     At the core of the solution is U-Schema, a unified metamodel that abstracts and represents database schemas independently of the underlying technology. Based on this model, we have designed two domain-specific languages: Athena for schema definition, and Orion for expressing evolution scripts through a formal taxonomy of schema changes. This taxonomy is one of the project’s main theoretical contributions and has been designed to be independent of any specific data model, making it applicable across diverse database paradigms.
-     The tools support schema versioning and automated migration, generating native scripts for widely used database systems such as MongoDB, Cassandra, Neo4j, and MySQL. While automatic rollback is not implemented, the system maintains a complete history of evolution scripts, enabling the recreation of any past schema version when needed.
-     Additionally, we have developed mechanisms for static code analysis (based on CodeQL) that detect application code fragments potentially affected by schema changes—such as JPQL queries or JPA annotations—and report issues using standard formats. These analyses are integrated in CI/CD pipelines through GitHub Actions, helping teams detect and address potential failures early in the development process.
-     The approach has been validated through real-world datasets and case studies, resulting in international publications, open-source prototypes, and academic contributions. Overall, the project advances the capabilities available for database evolution in modern application development environments.
-     Recently, we have also started to explore the use of Large Language Models (LLMs) to assist in the generation of Athena schemas and Orion evolution scripts from natural language descriptions, opening new opportunities for future research and tooling.
+**Schema-driven code-impact analysis for database schema evolution**
 
-# Estructure 
+OrionFlow is a research tool that identifies Java application-code constructs potentially affected by database schema changes. It derives [CodeQL](https://codeql.github.com/) queries from schema-change operations expressed in the **Orion** domain-specific language and supports two Java/Spring persistence technologies: **JPA** and **Spring Data MongoDB**.
 
-- 📁 **.github**
-  - 📁 codeql
-    - 📄 codeql-config.yml
-  - 📁 workflows
-    - 📄 codeql-analysis.yml
-    - 📄 migration-schema.yml
-    - 📄 upload-sarif.yml
-- 📁 **orion**
-  - 📁 orion_scripts
-    - V0_description.orion
-  - 📄 version_table.md
-  - 📄 orion_schema_version.txt
-- 📁 **Tools**
-  - 📁 es.um.uschema.xtext.athena.parent
-  - 📁 es.um.uschema.xtext.orion.parent
-  - 📁 spring.data.jpa.codeq.generator
-  - 📁 uschema
+The generated queries analyze the *unchanged* application source code. Their findings can be published as SARIF alerts through GitHub code scanning, allowing developers to inspect potential impacts before deciding whether to accept a proposed schema evolution.
 
-# Main Components
+**Scope:** OrionFlow detects and reports potential code impacts; it does **not** automatically rewrite or validate adaptations of application code.
 
-1. **Continuous Integration** (`.github/workflows/`)  
-   - `migration-schema.yml`: version table management
-   - `codeql-analysis.yml`: AST Java Generator and CodeQL Inicializer  
-   - `upload-sarif.yml`: Upload SARIF results to code-scanning
+## Approach
 
-2. **Migraciones Orion** (`orion/`)  
-   - `orion_scripts/`: Migration scripts with name `V{n}_{descripción}.orion`  
-   - `orion_schema_version.txt`: check the last version used
-   - `version_table.md`: versions table similar to Flyway
+OrionFlow builds on three model-based components:
 
-3. **Herramientas M2T** (`tools/`)  
-   - **Athena & Orion** (Xtext): DSLs para esquema prescriptivo y operaciones  
-   - **CodeQL Generator**: convierte Orion → JPQL/@Query anotadas → consultas CodeQL  
-   - **U-Schema**: metamodelo unificado relacional/NoSQL  
+- **U-Schema:** a unified metamodel for representing database schemas across data models. See [A unified metamodel for NoSQL and relational databases](https://doi.org/10.1016/j.is.2021.101898) (*Information Systems*, 2022).
+- **Athena:** a language for specifying database schemas using U-Schema concepts. See [Athena: A Database-Independent Schema Definition Language](https://doi.org/10.1007/978-3-030-88358-4_4) (CoMoNoS, 2021).
+- **Orion:** a language for describing schema-change operations (SCOs), such as renaming or deleting entities and features, changing attribute or reference types, and modifying relationships. See [A Generic Schema Evolution Approach for NoSQL and Relational Databases](https://doi.org/10.1109/TKDE.2024.3362273) (*IEEE Transactions on Knowledge and Data Engineering*, 2024).
 
-4. **Caso de uso** (`UseCase/`)  
-   - Example app in Java/Spring Boot with Spring Data JPA
+For each supported SCO in an Orion script, the generator produces a CodeQL query specialized to the affected schema elements. The queries reuse modular analysis rules for Java, Spring, and the selected persistence technology. Where relevant, they also employ targeted data-flow and bounded call-graph analysis.
 
-# How execute tool M2T to MySQL
+The generator processes SCOs in order. An internal `EvolutionContext` tracks schema-element identities across dependent operations, so later SCOs can refer to names introduced earlier while the generated analysis still targets the names present in the unchanged baseline application.
 
-1. The modeling tools package must be installed from the official Eclipse website: [Modeling Tools](https://www.eclipse.org/downloads/packages/release/2024-12/r/eclipse-modeling-tools) 
+The CI-oriented process has two complementary parts:
 
-2. Una vez instalado, se deben instalar las siguientes dependencias desde eclipse marketplace:
-   - [Xtext](https://marketplace.eclipse.org/content/xtext)
-   - [maven2ecore](https://download.eclipse.org/technology/m2e/releases/2.8.0) Esta versión se debe instalar desde install new software, ya que no está disponible en el marketplace.
+1. **Code Impact Analysis:** generate and execute CodeQL queries, export findings in SARIF, and publish alerts for developer review.
+2. **Schema Versioning:** manage the acceptance or rejection of proposed Orion scripts and record accepted changes in the schema-evolution history.
 
-3. Once installed, the following dependencies must be installed from the Eclipse Marketplace:
-   - `es.um.uschema.xtext.orion.parent` 
-   - `es.um.uschema.xtext.athena.parent`
-   - `uschema`
+The research architecture distinguishes these workflows; the GitHub Actions files in this repository also retain material from the original project and should not be assumed to reproduce the complete experimental configuration used in the paper.
 
-4. Once imported, for the Athena and Orion Xtext projects, access the package with the same name as the project and run the **Generate(Athena|Orion).mwe2** file. This step will proceed with errors; the code will be built and the files required for the tool will be generated. Both projects must be compiled, first the Athena project and then the Orion project.
+## Repository structure
 
-5. Once installed, the input method is located inside the `es.um.uschema.xtext.orion` project:
-   - `src/main/java/es/um/uschema/xtext/orion/Orion2MySQLMain.java`
+| Path | Contents |
+| --- | --- |
+| [`Tools/codeql.generator/`](Tools/codeql.generator/) | Orion-to-CodeQL generator, Maven project, tests, example inputs, and technical documentation. |
+| [`Tools/es.um.uschema.xtext.athena.parent/`](Tools/es.um.uschema.xtext.athena.parent/) | Athena/Xtext projects. |
+| [`Tools/es.um.uschema.xtext.orion.parent/`](Tools/es.um.uschema.xtext.orion.parent/) | Orion/Xtext projects and related tooling. |
+| [`Tools/uschema/`](Tools/uschema/) | U-Schema metamodel and supporting projects. |
+| [`UseCase/`](UseCase/) | Java/Spring example application from the original prototype. |
+| [`VersionHistory/`](VersionHistory/) | Orion-script history and schema-version tracking files. |
+| [`.github/workflows/`](.github/workflows/) | GitHub Actions workflows retained from the project development. |
 
-6. The input and output files are specified in the arguments:
-   ```java
-   val customArgs = newArrayList("-i", "models/sql/Umugram.orion", "-o", "models/sql/code-generated")
-   ```
+For the generator's command-line interface, module composition, and detailed behavior, see its [technical README](Tools/codeql.generator/README.md), [architecture](Tools/codeql.generator/docs/ARCHITECTURE.md), and [SCO coverage matrix](Tools/codeql.generator/docs/COVERAGE_MATRIX.md).
 
-# How execute workflows with Orion 
-You need configure the codeql-config.yml to specificate the code to analyze.
+## Building and running the CodeQL generator
 
-1. An orion file must be created and placed in the root of the repository, for example `Umugram.orion`.
-   ```txt
-   ADD ENTITY User {
-      +id: Long,
-      name: String,
-      !email: String
-   }
-   ```
-2. The file must be uploaded with the commit header showing the same name as the Orion file, for example, `Umugram`. That is:
-   ```bash
-   git add Umugram.orion
-   git commit -m "Umugram.orion"
-   git push origin main
-   ```
-3. Once uploaded, the changes will appear minutes later in the Github > Security > Code Scanning section, where you can see the result of the `codeql-analysis.yml` workflow execution.
+The evaluated generator version (V3.2) is implemented in Xtend 2.25.0 and built using **Maven and JDK 11**. JDK 11 is required for this build; the Xtend/Xtext version used here is not compatible with building under newer JDKs.
 
-4. To make a decision, there are two possible messages after this step. The header must be empty (--allow-empty):
-- orion(accept): nombre_fichero.orion, description
-- orion(cancel): nombre_fichero.orion
+From the repository root:
 
-5. Sending cases: 
-- Acceptation case. 
-   ```bash
-   git add Umugram.orion
-   git commit --allow-empty "orion(accept): Umugram.orion, descripcion"
-   git push origin main
-   ```
-- Cancel case.
-   ```bash
-   git add Umugram.orion
-   git commit --allow-empty "orion(cancel): Umugram.orion"
-   git push origin main
-   ```
+```bash
+cd Tools/codeql.generator
+mvn clean test
+mvn clean package
+```
 
-# Authors
+Generate CodeQL queries for an example Orion script:
 
-- [@Zerep0](https://www.github.com/Zerep0)
+```bash
+java -jar target/SpringDataJPA.predictor-3.2.0.jar \
+  --input model/Prueba.orion \
+  --output generated-query-pack \
+  --framework jpa
+```
 
+The `--framework` option accepts:
 
+- `jpa` — Java/Spring with JPA (the default).
+- `mongo` — Java/Spring with Spring Data MongoDB.
+- `both` — generate a query pack containing both persistence adapters.
 
+The command writes operation-specific `.ql` queries, reusable `.qll` modules, and the metadata needed to execute the generated query pack. **Query generation alone does not analyze an application**: the queries must be executed by CodeQL against a CodeQL database built from that application's source code.
+
+The experimental toolchain used **CodeQL CLI 2.27.2**, `codeql/java-all` **9.3.2**, and `codeql/dataflow` **2.1.15**. For additional options and examples, consult the [generator README](Tools/codeql.generator/README.md).
+
+## Validation and evaluation
+
+The generator V3.2 was validated with **31 unit tests and 4 integration tests**. In a separate controlled internal fixture, **16 SCO test operations** were exercised for each of the `jpa`, `mongo`, and `both` configurations. All **48 generated queries** compiled and executed successfully in the recorded CodeQL environment. These are functional and compatibility checks, not precision/recall measurements.
+
+A subsequent empirical evaluation analyzed **28 single-SCO cases** drawn from four open-source Java/Spring applications: **Spring PetClinic**, **OpenMRS**, **StudAdvice**, and **DZHW Metadata Management**. The resulting alerts were compared with manually validated, LLM-assisted ground truths of affected source-code constructs. Separate multi-SCO checks exercised sequential operations in PetClinic and StudAdvice; these were not included in the quantitative effectiveness measurements.
+
+The evaluated implementation is identified by Git commit **`8e5d939d45f2`** (11 October 2026), which includes the V3.2 interprocedural-analysis extensions. The JAR used in the experimental campaign from 12 October 2026 onward was built from this implementation.
+
+The experimental inputs, application revisions, workflows, SARIF files, ground truths, and derived results are intended to be documented in a **separate replication package**. Until that package is published, the fixtures and validation artifacts in this repository should not be confused with the full empirical dataset.
+
+See [V3.2 validation results](Tools/codeql.generator/docs/V3_2_TEST_RESULTS.md) for the recorded internal checks.
+
+## Current limitations
+
+OrionFlow is a research implementation with deliberately bounded analysis:
+
+- Only the supported Orion SCOs and Java/Spring persistence constructs documented in the [coverage matrix](Tools/codeql.generator/docs/COVERAGE_MATRIX.md) are analyzed.
+- Query-string analysis focuses on statically available JPQL and MongoDB queries and supported field-name APIs; dynamically constructed query text, reflection, and arbitrary string usage are not comprehensively resolved.
+- The call-graph extension follows at most two resolved call edges; global data-flow analysis is restricted to the supported CAST operations.
+- Reported locations indicate potential impacts requiring developer inspection. They are not automatically generated code fixes and do not guarantee complete detection of all indirect impacts.
+
+See [V3.2 known limitations](Tools/codeql.generator/docs/V3_2_REMAINING_LIMITATIONS.md) for further details.
+
+## Project history
+
+OrionFlow originated in the undergraduate degree project (*Trabajo Fin de Grado*) of **Antonio Pérez**, which developed an initial prototype and CI workflow for database-schema evolution and code-impact detection. The code-impact generator was subsequently extended and evaluated as part of further research, including modular CodeQL support for **JPA** and **Spring Data MongoDB** and targeted interprocedural analysis.
+
+This repository preserves both the original project's supporting artifacts and the later V3.2 generator. The principal entry point for the current generator is [`Tools/codeql.generator/`](Tools/codeql.generator/), not the older usage instructions that appeared in the original root README.
